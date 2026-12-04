@@ -91,6 +91,10 @@ img{max-width:100%}
 .two h4,.details h4{font:700 23px 'Space Grotesk',sans-serif;margin:18px 0}
 .checks{padding-left:22px}
 .checks li{margin-bottom:9px}
+.checks-cols{columns:2;column-gap:40px}
+.checks-cols li{break-inside:avoid}
+.details p a[href^="mailto:"]{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.details p a[href^="mailto:"]:hover{color:var(--violet)}
 .dates{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:27px 0}
 .dates{margin-top:0}
 .date{border:1.5px solid var(--ink);border-radius:16px;padding:19px;background:var(--paper)}
@@ -144,6 +148,7 @@ img{max-width:100%}
 /* Kontakt */
 .contact{background:var(--pink)}
 .contact-grid{display:grid;grid-template-columns:1fr 1fr;gap:75px}
+.contact .pill{display:table;margin-bottom:26px}
 .contact h2{font-size:clamp(52px,6.7vw,92px);line-height:.98}
 .contact p{font-size:19px}
 .form{background:white;padding:32px;border:2px solid var(--ink);border-radius:24px}
@@ -159,7 +164,7 @@ img{max-width:100%}
 .footer{background:var(--ink);color:white;padding:50px 0 25px}
 .footline{display:flex;justify-content:space-between;gap:25px;align-items:start}
 .footline p{margin-bottom:8px}
-.footline h4{font:700 14px 'DM Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#aaa;margin:0 0 12px}
+.footline h3{font:700 14px 'DM Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#aaa;margin:0 0 12px}
 .footer a:hover{color:var(--lime)}
 .footer address{font-style:normal;color:#ddd;font-size:15px;line-height:1.6}
 .footbottom{border-top:1px solid #444;margin-top:60px;padding-top:18px;color:#aaa;font-size:13px;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
@@ -193,6 +198,7 @@ img{max-width:100%}
   .section{padding:75px 0}
   .course{min-height:380px}
   .stats,.dates{grid-template-columns:repeat(2,1fr)}
+  .checks-cols{columns:1}
   .about-inner,.contact-grid{gap:40px}
   .about-inner{gap:42px}
   .portrait{width:min(100%,345px)}
