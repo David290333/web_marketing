@@ -172,6 +172,10 @@ img{max-width:100%}
 .footbottom{border-top:1px solid #444;margin-top:60px;padding-top:18px;color:#aaa;font-size:13px;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
 
 /* Potvrzení po odeslání */
+.form-status{margin:12px 0 0;font-weight:700}
+.form-status.ok{color:#0a7a2f}
+.form-status.err{color:#b00020}
+.form-status[hidden]{display:none}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;border:2px solid var(--lime);border-radius:99px;padding:14px 24px;font-weight:700;box-shadow:0 8px 28px #0004;max-width:calc(100% - 32px);text-align:center}
 .toast[hidden]{display:none}
 
