@@ -108,44 +108,71 @@
     toastTimer = setTimeout(function () { toast.hidden = true; }, ms || 8000);
   }
 
+  var SEND_TIMEOUT = 120000; // formsubmit.co odpovídá někdy až po desítkách sekund (zprávu přitom už zpracoval)
+  var MSG_OK = 'Děkuji, zpráva byla odeslána. Brzy se vám ozvu.';
+  var MSG_FAIL = 'Odeslání se nepovedlo. Napište mi prosím na info@smmarketing.cz nebo zavolejte na +420 775 377 054.';
+  var MSG_WAIT = 'Odesílám, může to trvat i déle než půl minuty. Stránku prosím nezavírejte.';
+  var MSG_UNSURE = 'Nepodařilo se potvrdit, že zpráva dorazila. Mohla být odeslána, proto ji prosím hned neposílejte znovu. Napište mi na info@smmarketing.cz nebo zavolejte na +420 775 377 054.';
+
   document.querySelectorAll('form[data-ajax]').forEach(function (form) {
+    var sending = false;
     form.addEventListener('submit', function (e) {
-      if (!window.fetch || !window.FormData) return; // starý prohlížeč: běžné odeslání
+      if (!window.fetch || !window.FormData || !window.AbortController) return; // starý prohlížeč: běžné odeslání
       e.preventDefault();
+      if (sending) return; // zabrání dvojímu odeslání (opakovaný klik, Enter)
       var btn = form.querySelector('button[type="submit"]');
       var label = btn.textContent;
       var fd = new FormData(form);
       if (fd.get('_honey')) { form.reset(); return; } // robot
       fd.set('_captcha', 'false');
       fd.delete('_next');
+      sending = true;
       btn.disabled = true;
       btn.textContent = 'Odesílám…';
 
-      var ctrl = window.AbortController ? new AbortController() : null;
-      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 20000);
+      var started = Date.now();
+      var ctrl = new AbortController();
+      var abortTimer = setTimeout(function () { ctrl.abort(); }, SEND_TIMEOUT);
+      var waitTimer = setTimeout(function () { showToast(MSG_WAIT, SEND_TIMEOUT); }, 5000);
+      var outcome = 'unsure'; // ok = potvrzeno, fail = server odmítl, unsure = bez odpovědi (výsledek neznámý)
+      function log(kind, detail) {
+        try { console.warn('[formulář]', kind, detail, 'po', Math.round((Date.now() - started) / 1000), 's'); } catch (x) { /* nic */ }
+      }
 
       fetch('https://formsubmit.co/ajax/info@smmarketing.cz', {
         method: 'POST',
         headers: { 'Accept': 'application/json' },
         body: fd,
-        signal: ctrl ? ctrl.signal : undefined
-      }).then(function (r) { return r.json().catch(function () { return {}; }); })
-        .then(function (d) {
-          if (d && (d.success === 'true' || d.success === true)) {
-            form.reset();
-            showToast('Děkuji, zpráva byla odeslána. Brzy se vám ozvu.');
-          } else {
-            throw new Error((d && d.message) || 'fail');
-          }
-        })
-        .catch(function () {
-          showToast('Odeslání se nepovedlo. Napište mi prosím na info@smmarketing.cz nebo zavolejte na +420 775 377 054.', 12000);
-        })
-        .then(function () {
-          clearTimeout(timer);
-          btn.disabled = false;
-          btn.textContent = label;
+        signal: ctrl.signal
+      }).then(function (r) {
+        return r.text().then(function (t) {
+          var d = {};
+          try { d = JSON.parse(t); } catch (x) { /* odpověď nemusí být JSON */ }
+          // úspěch = HTTP 2xx a odpověď výslovně neříká success:false
+          var denied = d && (d.success === 'false' || d.success === false);
+          if (r.ok && !denied) { outcome = 'ok'; }
+          else { outcome = 'fail'; log('odmítnuto', r.status + ' ' + ((d && d.message) || t.slice(0, 120))); }
         });
+      }).catch(function (err) {
+        outcome = 'unsure';
+        log('bez odpovědi', err && err.name);
+      }).then(function () {
+        clearTimeout(abortTimer);
+        clearTimeout(waitTimer);
+        var cooldown = 5000;
+        if (outcome === 'ok') {
+          try { form.reset(); } catch (x) { /* nic */ }
+          showToast(MSG_OK);
+        } else if (outcome === 'fail') {
+          showToast(MSG_FAIL, 12000);
+          cooldown = 0;
+        } else {
+          showToast(MSG_UNSURE, 15000);
+          cooldown = 60000; // výsledek neznámý: chvíli nedovolit odeslat znovu
+        }
+        btn.textContent = label;
+        setTimeout(function () { sending = false; btn.disabled = false; }, cooldown);
+      });
     });
   });
 
