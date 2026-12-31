@@ -98,102 +98,87 @@
     document.getElementById('sampleVideo').replaceChildren(iframe);
   });
 
-  // ----- Odesílání formulářů bez opuštění stránky -----
-  // Formulář se odešle klasickým POSTem do skrytého iframu. formsubmit.co po zpracování
-  // přesměruje iframe na naši stránku /odeslano.html (stejný původ). Tím poznáme skutečný
-  // výsledek bez čtení odpovědi z cizí domény (CORS), která dřív způsobovala falešnou chybu.
-  var SEND_TIMEOUT = 120000;
-  var MSG_OK = 'Děkuji, vaše zpráva byla úspěšně odeslána.';
+  // ----- Odesílání formulářů bez opuštění stránky (formsubmit AJAX) -----
+  var toast = document.getElementById('toast');
+  var toastTimer;
+  function showToast(text, ms) {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.hidden = true; }, ms || 8000);
+  }
+
+  var SEND_TIMEOUT = 120000; // formsubmit.co odpovídá někdy až po desítkách sekund (zprávu přitom už zpracoval)
+  var MSG_OK = 'Děkuji, zpráva byla odeslána. Brzy se vám ozvu.';
   var MSG_FAIL = 'Odeslání se nepovedlo. Napište mi prosím na info@smmarketing.cz nebo zavolejte na +420 775 377 054.';
   var MSG_WAIT = 'Odesílám, může to trvat i déle než půl minuty. Stránku prosím nezavírejte.';
-  var MSG_UNSURE = 'Nepodařilo se potvrdit, že zpráva dorazila. Neposílejte ji prosím znovu, napište mi na info@smmarketing.cz nebo zavolejte na +420 775 377 054.';
-
-  function statusEl(form) {
-    var el = form.querySelector('.form-status');
-    if (!el) {
-      el = document.createElement('p');
-      el.className = 'form-status';
-      el.setAttribute('role', 'status');
-      el.hidden = true;
-      form.appendChild(el);
-    }
-    return el;
-  }
-  function setStatus(form, text, kind) {
-    var el = statusEl(form);
-    el.textContent = text;
-    el.className = 'form-status' + (kind ? ' ' + kind : '');
-    el.hidden = !text;
-  }
+  var MSG_UNSURE = 'Nepodařilo se potvrdit, že zpráva dorazila. Mohla být odeslána, proto ji prosím hned neposílejte znovu. Napište mi na info@smmarketing.cz nebo zavolejte na +420 775 377 054.';
 
   document.querySelectorAll('form[data-ajax]').forEach(function (form) {
     var sending = false;
     form.addEventListener('submit', function (e) {
+      if (!window.fetch || !window.FormData || !window.AbortController) return; // starý prohlížeč: běžné odeslání
       e.preventDefault();
       if (sending) return; // zabrání dvojímu odeslání (opakovaný klik, Enter)
       var btn = form.querySelector('button[type="submit"]');
       var label = btn.textContent;
       var fd = new FormData(form);
       if (fd.get('_honey')) { form.reset(); return; } // robot
+      fd.set('_captcha', 'false');
+      fd.delete('_next');
       sending = true;
       btn.disabled = true;
       btn.textContent = 'Odesílám…';
-      setStatus(form, '');
 
       var started = Date.now();
-      var name = 'odeslani' + started;
-      var frame = document.createElement('iframe');
-      frame.name = name; frame.hidden = true; frame.setAttribute('aria-hidden', 'true'); frame.tabIndex = -1;
-      var post = document.createElement('form');
-      post.method = 'POST'; post.action = form.action; post.target = name; post.hidden = true;
-      post.acceptCharset = 'UTF-8';
-      fd.set('_captcha', 'false');
-      fd.set('_next', location.origin + '/odeslano.html');
-      fd.forEach(function (v, k) {
-        if (typeof v !== 'string') return;
-        var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; post.appendChild(i);
-      });
-
-      var done = false, armed = false;
+      var ctrl = new AbortController();
+      var abortTimer = setTimeout(function () { ctrl.abort(); }, SEND_TIMEOUT);
+      var waitTimer = setTimeout(function () { showToast(MSG_WAIT, SEND_TIMEOUT); }, 5000);
+      var outcome = 'unsure'; // ok = potvrzeno, fail = server odmítl, unsure = bez odpovědi (výsledek neznámý)
       function log(kind, detail) {
         try { console.warn('[formulář]', kind, detail, 'po', Math.round((Date.now() - started) / 1000), 's'); } catch (x) { /* nic */ }
       }
-      function finish(outcome) {
-        if (done) return; done = true;
-        clearTimeout(abortTimer); clearTimeout(waitTimer);
+
+      fetch('https://formsubmit.co/ajax/info@smmarketing.cz', {
+        method: 'POST',
+        headers: { 'Accept': 'application/json' },
+        body: fd,
+        signal: ctrl.signal
+      }).then(function (r) {
+        return r.text().then(function (t) {
+          var d = {};
+          try { d = JSON.parse(t); } catch (x) { /* odpověď nemusí být JSON */ }
+          // úspěch = HTTP 2xx a odpověď výslovně neříká success:false
+          var denied = d && (d.success === 'false' || d.success === false);
+          if (r.ok && !denied) { outcome = 'ok'; }
+          else { outcome = 'fail'; log('odmítnuto', r.status + ' ' + ((d && d.message) || t.slice(0, 120))); }
+        });
+      }).catch(function (err) {
+        outcome = 'unsure';
+        log('bez odpovědi', err && err.name);
+      }).then(function () {
+        clearTimeout(abortTimer);
+        clearTimeout(waitTimer);
         var cooldown = 5000;
         if (outcome === 'ok') {
           try { form.reset(); } catch (x) { /* nic */ }
-          setStatus(form, MSG_OK, 'ok');
+          showToast(MSG_OK);
         } else if (outcome === 'fail') {
-          setStatus(form, MSG_FAIL, 'err'); cooldown = 0;
+          showToast(MSG_FAIL, 12000);
+          cooldown = 0;
         } else {
-          setStatus(form, MSG_UNSURE, 'err'); cooldown = 60000;
+          showToast(MSG_UNSURE, 15000);
+          cooldown = 60000; // výsledek neznámý: chvíli nedovolit odeslat znovu
         }
         btn.textContent = label;
         setTimeout(function () { sending = false; btn.disabled = false; }, cooldown);
-        setTimeout(function () { frame.remove(); post.remove(); }, 1000);
-      }
-      frame.addEventListener('load', function () {
-        if (!armed) return; // první load prázdného iframu
-        var href = '';
-        try { href = frame.contentWindow.location.href; } catch (x) { href = ''; }
-        if (href.indexOf('/odeslano.html') > -1) { finish('ok'); }
-        else { log('formsubmit nepřesměroval zpět (chyba nebo aktivace)', href || 'jiná doména'); finish('fail'); }
       });
-      var abortTimer = setTimeout(function () { log('bez odpovědi', 'timeout'); finish('unsure'); }, SEND_TIMEOUT);
-      var waitTimer = setTimeout(function () { if (!done) setStatus(form, MSG_WAIT, ''); }, 5000);
-      document.body.appendChild(frame);
-      document.body.appendChild(post);
-      armed = true;
-      post.submit();
     });
   });
 
-  // ----- Potvrzení po klasickém odeslání (záložní varianta bez JS, formsubmit přesměruje s ?odeslano) -----
+  // ----- Potvrzení po klasickém odeslání (záložní varianta, formsubmit přesměruje s ?odeslano) -----
   if (/[?&]odeslano/.test(location.search)) {
-    var back = document.getElementById(/kurzy/.test(location.pathname) ? 'courseForm' : 'contactForm');
-    if (back) setStatus(back, MSG_OK, 'ok');
+    showToast('Děkuji, zpráva byla odeslána. Brzy se vám ozvu.', 9000);
     setUrl(location.pathname);
   }
 })();
